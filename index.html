@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulation 3D — Surveillance de la température pendant le soudage (ENSAM)</title>
+<style>
+:root{
+  --bg:#dfe7ee;--fg:#10222f;--pn:rgba(255,255,255,.94);--bd:#b9c7d3;--ac:#17759b;--mut:#566877;
+  --al:#d83a2e;--ok:#2e9e5b;--warn:#d97706;--card:rgba(240,245,250,.85);
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0b1218;--fg:#e8f0f6;--pn:rgba(15,24,33,.94);--bd:#273746;--ac:#4cc0ea;--mut:#93a6b4;
+    --al:#ff6a5c;--ok:#4cc77f;--warn:#f59e0b;--card:rgba(24,37,49,.85)
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0b1218;--fg:#e8f0f6;--pn:rgba(15,24,33,.94);--bd:#273746;--ac:#4cc0ea;--mut:#93a6b4;
+  --al:#ff6a5c;--ok:#4cc77f;--warn:#f59e0b;--card:rgba(24,37,49,.85)
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font:13.5px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+
+/* Header & Légende */
+#top{
+  position:fixed;left:12px;right:12px;top:calc(10px + env(safe-area-inset-top,0px));
+  pointer-events:none;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;z-index:5
+}
+.title-box{text-shadow:0 0 8px var(--bg),0 0 8px var(--bg)}
+.title-box h1{margin:0;font-size:14.5px;font-weight:700}
+.title-box small{display:block;font-weight:400;color:var(--mut);font-size:11.5px;margin-top:2px}
+
+.legend-box{
+  pointer-events:auto;background:var(--pn);border:1px solid var(--bd);border-radius:10px;
+  padding:8px 10px;backdrop-filter:blur(8px);box-shadow:0 4px 16px rgba(0,0,0,.12);min-width:190px
+}
+.legend-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin-bottom:5px;display:flex;justify-content:space-between}
+.cbar{height:10px;border-radius:5px;background:linear-gradient(90deg,#14146e 0%,#145adc 20%,#14c8aa 40%,#ebe128 60%,#f07814 80%,#d21919 100%);border:1px solid rgba(128,128,128,.3)}
+.clabels{display:flex;justify-content:space-between;font-size:10px;color:var(--mut);margin-top:3px;font-variant-numeric:tabular-nums}
+.zones-leg{display:flex;gap:8px;margin-top:6px;padding-top:5px;border-top:1px solid var(--bd);font-size:10.5px;align-items:center}
+.z-badge{display:inline-flex;align-items:center;gap:4px}
+.z-swatch{width:8px;height:8px;border-radius:2px}
+
+/* Terminal / Moniteur Série flottant */
+#serial-box{
+  position:fixed;right:12px;top:105px;width:230px;background:rgba(10,16,22,.92);color:#a7f3d0;
+  border:1px solid #2c3e50;border-radius:10px;padding:8px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:11px;z-index:5;display:none;box-shadow:0 6px 20px rgba(0,0,0,.25)
+}
+#serial-box.open{display:block}
+.serial-hdr{display:flex;justify-content:space-between;align-items:center;color:#94a3b8;font-size:10px;padding-bottom:4px;border-bottom:1px solid #1e293b;margin-bottom:4px}
+#serial-log{height:105px;overflow-y:auto;line-height:1.4;scrollbar-width:thin}
+#serial-log div{white-space:nowrap}
+
+/* Panneau inférieur */
+#pan{
+  position:fixed;left:0;right:0;bottom:0;background:var(--pn);border-top:1px solid var(--bd);
+  padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));backdrop-filter:blur(8px);z-index:10
+}
+.toolbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:space-between}
+.grp{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+
+button{
+  background:transparent;color:var(--fg);border:1px solid var(--bd);border-radius:7px;
+  padding:5px 9px;font:inherit;font-size:12.5px;cursor:pointer;transition:all .15s;display:inline-flex;align-items:center;gap:5px
+}
+button:hover{border-color:var(--ac)}
+button.on{border-color:var(--ac);background:rgba(23,117,155,.12);box-shadow:inset 0 0 0 1px var(--ac);font-weight:600}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok)}
+
+/* Graphique & Scrubber */
+.chart-wrap{position:relative;margin:6px 0 4px}
+#ch{width:100%;height:104px;display:block;cursor:ew-resize;border-radius:6px;background:var(--card);border:1px solid var(--bd)}
+
+/* Bandeau métriques métallurgiques */
+.metrics{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;margin-bottom:6px
+}
+.m-card{
+  background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:4px 8px;
+  display:flex;flex-direction:column;justify-content:center
+}
+.m-lbl{font-size:10.5px;color:var(--mut);display:flex;justify-content:space-between}
+.m-val{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums}
+.m-val b.al{color:var(--al)}.m-val b.ok{color:var(--ok)}.m-val b.warn{color:var(--warn)}
+
+/* Réglages avancés dépliables */
+#adv{
+  display:none;margin-top:6px;padding-top:6px;border-top:1px dashed var(--bd);
+  gap:12px;align-items:center;flex-wrap:wrap;font-size:12px
+}
+#adv.open{display:flex}
+label{display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer}
+input[type=range]{width:85px;accent-color:var(--ac)}
+.pill-toggle{font-size:11.5px;padding:4px 8px}
+
+@media (max-width:680px){
+  .legend-box{display:none}
+  .metrics{grid-template-columns:repeat(2,1fr)}
+  #ch{height:86px}
+}
+</style></head><body>
+
+<canvas id="c"></canvas>
+
+<div id="top">
+  <div class="title-box">
+    <h1>Surveillance thermique du soudage — Simulation 3D</h1>
+    <small>Éprouvette acier doux 100×50×5 mm · Thermocouples K (10 mm & 25 mm) · Glisser pour tourner, molette/pincer pour zoomer</small>
+  </div>
+  <div class="legend-box">
+    <div class="legend-title"><span>Champ thermique</span><span>20 → 1000 °C</span></div>
+    <div class="cbar"></div>
+    <div class="clabels"><span>20°</span><span>250°</span><span>500°</span><span>750°</span><span>1000°+</span></div>
+    <div class="zones-leg">
+      <span class="z-badge"><span class="z-swatch" style="background:#ffffff;border:1px solid #888"></span>ZF (&gt;1500°)</span>
+      <span class="z-badge"><span class="z-swatch" style="background:#f59e0b"></span>ZAT (&gt;720°)</span>
+      <span class="z-badge"><span class="z-swatch" style="background:#3b82f6"></span>MB</span>
+    </div>
+  </div>
+</div>
+
+<div id="serial-box">
+  <div class="serial-hdr">
+    <span>MONITEUR SÉRIE · 9600 BAUD</span>
+    <span style="color:#4cc77f">● MAX6675 (2 Hz)</span>
+  </div>
+  <div id="serial-log"><div>temps;T1;T2</div></div>
+</div>
+
+<div id="pan">
+  <div class="toolbar">
+    <div class="grp" id="views"></div>
+    <div class="grp">
+      <button id="btn-cmp" class="pill-toggle" title="Superposer T1 pour 80A, 110A et 140A (Fig. 8.1)">📊 Comparer T1</button>
+      <button id="btn-zat" class="pill-toggle on" title="Afficher les isothermes ZF / ZAT sur l'éprouvette">🔥 Isothermes ZAT</button>
+      <button id="btn-dim" class="pill-toggle on" title="Afficher les cotes géométriques 10 mm / 25 mm">📏 Cotes</button>
+      <button id="btn-adv" class="pill-toggle" title="Paramètres physiques, MAX6675 et export">⚙️ Labo & Export</button>
+    </div>
+  </div>
+
+  <div class="chart-wrap">
+    <canvas id="ch" title="Cliquer ou glisser pour déplacer le temps t"></canvas>
+  </div>
+
+  <div class="metrics" id="metrics"></div>
+
+  <div class="toolbar">
+    <div class="grp">
+      <button id="pp" aria-label="Lecture / Pause">⏸</button>
+      <button id="rs" aria-label="Recommencer">↺</button>
+      <button id="sp">×3</button>
+      <label>Seuil alerte T1 <input id="th" type="range" min="300" max="800" step="10" value="500"><b id="thv">500 °C</b></label>
+    </div>
+    <div class="grp">
+      <button id="btn-buzz" class="pill-toggle" title="Activer le buzzer sonore d'alerte (§9.2)">🔇 Buzzer</button>
+      <button id="btn-ser" class="pill-toggle" title="Afficher le flux série Arduino">💻 Moniteur Série</button>
+      <button id="btn-csv" class="pill-toggle" title="Télécharger les données pour Excel">📥 Export CSV</button>
+    </div>
+  </div>
+
+  <div id="adv">
+    <label title="Simule l'échantillonnage à 2 Hz (0,5 s), la résolution de 0,25 °C et les parasites d'arc (§8.5)">
+      <input type="checkbox" id="chk-real"> Mode capteur réel MAX6675 (2 Hz + bruit d'arc)
+    </label>
+    <label>Tension U <input id="in-u" type="range" min="18" max="32" step="1" value="24"><b id="val-u">24 V</b></label>
+    <label>Vitesse v <input id="in-v" type="range" min="1.5" max="6" step="0.5" value="3"><b id="val-v">3.0 mm/s</b></label>
+    <span style="color:var(--mut);font-size:11px">Formule §2.2.1 : E = (U × I × 0,8) / v</span>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+
+// Données expérimentales simulées du rapport (§7.3 & §7.4)
+const RAW={
+  A:{I:80, tp:[18,25], pk:[430,270],
+     a:[20,80,189.8,331.9,400.7,336.4,282.9,238.4,201.5,170.8,145.3,124.1,106.5,91.9,79.8,69.7,61.3,54.3,48.5,43.7,39.7,36.3,33.6,31.3,29.4],
+     b:[20,42.4,83.2,136.2,198.9,270.0,231.6,199.1,171.6,148.4,128.6,112.0,97.9,85.9,75.8,67.2,60.0,53.8,48.6,44.2,40.5,37.4,34.7,32.4,30.5]},
+  B:{I:110,tp:[16,22], pk:[620,410],
+     a:[20,124.8,316.5,564.6,549.5,472.9,407.4,351.4,303.4,262.4,227.4,197.4,171.7,149.8,131.0,114.9,101.2,89.5,79.4,70.8,63.5,57.2,51.8,47.2,43.3],
+     b:[20,62.3,139.5,239.6,358.0,377.1,328.2,286.1,249.7,218.3,191.2,167.8,147.5,130.1,115.0,102.0,90.8,81.1,72.8,65.6,59.3,54.0,49.3,45.3,41.8]},
+  C:{I:140,tp:[14,19], pk:[790,550],
+     a:[20,184.3,484.8,771.0,682.7,604.9,536.1,475.5,422.0,374.7,333.1,296.3,263.8,235.2,209.9,187.6,167.9,150.5,135.2,121.6,109.7,99.2,89.9,81.6,74.4],
+     b:[20,91.5,222.4,391.8,535.1,466.5,407.1,355.5,310.9,272.1,238.6,209.5,184.3,162.4,143.4,127.0,112.8,100.4,89.7,80.4,72.4,65.4,59.4,54.1,49.6]}
+};
+
+function mk(v,tp,pk){
+  const p=v.map((y,i)=>[i*5,y]);
+  if(!p.some(pt=>Math.abs(pt[0]-tp)<0.01)) p.push([tp,pk]);
+  p.sort((a,b)=>a[0]-b[0]);
+  return p;
+}
+
+// Interpolation lissée (Catmull-Rom / tangentes douces préservant le pic exact)
+function at(p,t){
+  if(t<=0) return p[0][1];
+  if(t>=120) return p[p.length-1][1];
+  let i=0;
+  while(i<p.length-2 && p[i+1][0]<t) i++;
+  const a=p[i], b=p[i+1];
+  const u=(t-a[0])/(b[0]-a[0]);
+  // Lissage léger en phase de montée (courbe convexe), linéaire/exponentiel en descente
+  if(b[1]>a[1]){
+    const s=u*u*(3-2*u)*0.35 + u*0.65;
+    return a[1]+(b[1]-a[1])*s;
+  }
+  return a[1]+(b[1]-a[1])*u;
+}
+
+// Calcul automatique du temps de refroidissement entre T_hi et T_lo (§2.4 & §8.3)
+function calcCoolingTime(pts, tp, pk, tHi, tLo){
+  if(pk < tHi) return null;
+  let t1=null, t2=null;
+  for(let s=tp; s<=120; s+=0.1){
+    const val=at(pts, s);
+    if(t1===null && val<=tHi) t1=s;
+    if(t1!==null && val<=tLo){ t2=s; break; }
+  }
+  return (t1!==null && t2!==null) ? (t2-t1) : null;
+}
+
+// Palette thermique (LUT 256 niveaux)
+const LUT=(()=>{
+  const s=[[0,20,20,110],[.2,20,90,220],[.4,20,200,170],[.6,235,225,40],[.8,240,120,20],[1,210,25,25]],o=[];
+  for(let i=0;i<256;i++){
+    const u=i/255;let c=[210,25,25];
+    for(let j=1;j<s.length;j++)if(u<=s[j][0]){
+      const a=s[j-1],b=s[j],f=(u-a[0])/(b[0]-a[0]);
+      c=[1,2,3].map(k=>a[k]+(b[k]-a[k])*f);break;
+    }
+    o.push(c);
+  }
+  return o;
+})();
+
+const C1="#3b8fd9", C2="#f08a24", C3="#2e9e5b";
+
+// Audio Buzzer (Web Audio API)
+let audioCtx=null, buzzOn=false, lastBuzz=0;
+function triggerBuzzer(){
+  if(!buzzOn) return;
+  const now=performance.now();
+  if(now-lastBuzz<900) return;
+  lastBuzz=now;
+  try{
+    if(!audioCtx) audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+    const osc=audioCtx.createOscillator(), gain=audioCtx.createGain();
+    osc.type="square"; osc.frequency.value=2400;
+    gain.gain.setValueAtTime(0.04,audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+0.15);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(); osc.stop(audioCtx.currentTime+0.16);
+  }catch(e){}
+}
+
+if(typeof THREE==="undefined"){
+  $("top").innerHTML="<div class='title-box'><h1>Impossible de charger three.js</h1><small>Vérifie ta connexion Internet et recharge la page.</small></div>";
+} else {
+  const dark=matchMedia("(prefers-color-scheme: dark)").matches;
+  const cv=$("c"), R=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+  R.setPixelRatio(Math.min(devicePixelRatio,2));
+  const sc=new THREE.Scene();
+  sc.background=new THREE.Color(dark?0x0b1218:0xdfe7ee);
+  const cam=new THREE.PerspectiveCamera(45,1,.1,300);
+
+  sc.add(new THREE.HemisphereLight(0xffffff,dark?0x1b2630:0x8a98a5,dark?.8:.98));
+  const dl=new THREE.DirectionalLight(0xffffff,.75);
+  dl.position.set(12,26,16); sc.add(dl);
+
+  const M=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.65,metalness:.25},o));
+  const bx=(w,h,d,m,x,y,z,g)=>{
+    const e=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+    e.position.set(x,y,z); g.add(e); return e;
+  };
+
+  // Sol d'atelier avec grille discrète
+  const fl=new THREE.Mesh(new THREE.PlaneGeometry(180,80),M(dark?0x131c24:0xc3cdd6,{roughness:.95}));
+  fl.rotation.x=-Math.PI/2; fl.position.y=-3.5; sc.add(fl);
+  const grid=new THREE.GridHelper(120,40,dark?0x263542:0x9aa8b4,dark?0x1b2630:0xb0bcc6);
+  grid.position.y=-3.49; sc.add(grid);
+
+  function makeSprite(w,h,sw,sh){
+    const c=document.createElement("canvas"); c.width=w; c.height=h;
+    const t=new THREE.CanvasTexture(c);
+    const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false,transparent:true}));
+    s.scale.set(sw,sh,1); s.renderOrder=9;
+    return {c,t,s,x:c.getContext("2d")};
+  }
+
+  // Création d'un panneau de cotes géométriques 3D
+  function buildDimensions(g){
+    const grp=new THREE.Group();
+    const matLine=new THREE.LineBasicMaterial({color:0x4cc0ea});
+    const addLine=(pts)=>{
+      const geo=new THREE.BufferGeometry().setFromPoints(pts.map(p=>new THREE.Vector3(...p)));
+      grp.add(new THREE.Line(geo,matLine));
+    };
+    // Cote 10 mm (du cordon z=2.42 au capteur T1 z=1.42)
+    addLine([[1.2,0.32,2.42],[1.7,0.32,2.42],[1.7,0.32,1.42],[1.2,0.32,1.42]]);
+    const l10=makeSprite(160,48,2.2,0.66);
+    l10.x.fillStyle="rgba(10,18,26,.85)"; l10.x.fillRect(0,0,160,48);
+    l10.x.fillStyle="#3b8fd9"; l10.x.font="bold 26px system-ui"; l10.x.fillText("10 mm (T1)",14,33);
+    l10.t.needsUpdate=true; l10.s.position.set(2.9,0.55,1.9); grp.add(l10.s);
+
+    // Cote 25 mm (du cordon z=2.42 au capteur T2 z=-0.08)
+    addLine([[-1.2,0.32,2.42],[-1.9,0.32,2.42],[-1.9,0.32,-0.08],[-1.2,0.32,-0.08]]);
+    const l25=makeSprite(160,48,2.2,0.66);
+    l25.x.fillStyle="rgba(10,18,26,.85)"; l25.x.fillRect(0,0,160,48);
+    l25.x.fillStyle="#f08a24"; l25.x.font="bold 26px system-ui"; l25.x.fillText("25 mm (T2)",14,33);
+    l25.t.needsUpdate=true; l25.s.position.set(-3.1,0.55,1.15); grp.add(l25.s);
+
+    // Cote éprouvette 100 x 50 x 5 mm
+    const lDim=makeSprite(240,44,3.2,0.58);
+    lDim.x.fillStyle="rgba(10,18,26,.78)"; lDim.x.fillRect(0,0,240,44);
+    lDim.x.fillStyle="#cbd5e1"; lDim.x.font="22px system-ui"; lDim.x.fillText("100 × 50 × 5 mm",22,29);
+    lDim.t.needsUpdate=true; lDim.s.position.set(0,0.45,-2.9); grp.add(lDim.s);
+
+    g.add(grp);
+    return grp;
+  }
+
+  const ST=[];
+  Object.keys(RAW).forEach((id,n)=>{
+    const r=RAW[id], g=new THREE.Group(), ox=(n-1)*15.5;
+    g.position.x=ox; sc.add(g);
+
+    const p1=mk(r.a,r.tp[0],r.pk[0]), p2=mk(r.b,r.tp[1],r.pk[1]);
+    const dt500_300_1=calcCoolingTime(p1,r.tp[0],r.pk[0],500,300);
+    const dt500_300_2=calcCoolingTime(p2,r.tp[1],r.pk[1],500,300);
+
+    const S={
+      id, I:r.I, p1, p2, tp0:r.tp[0], tp1:r.tp[1], pk1:r.pk[0], pk2:r.pk[1],
+      dt1:dt500_300_1, dt2:dt500_300_2,
+      ox, m1:20, m2:20, disp1:20, disp2:20, mx:20, al:false, lastSampleT:-1
+    };
+
+    // Table de soudage
+    bx(12.2,.25,11.2,M(0x525d68),0,-.38,0,g);
+    [[-5.6,-5],[5.6,-5],[-5.6,5],[5.6,5]].forEach(p=>bx(.4,3.1,.4,M(0x374049),p[0],-1.95,p[1],g));
+
+    // Éprouvette acier doux (10 x 0.5 x 5 unités = 100 x 5 x 50 mm)
+    bx(10,.5,5,M(0x8e98a2,{metalness:.65,roughness:.35}),0,0,0,g);
+
+    // Texture thermique face supérieure (100x50) + bord avant (100x1) pour diffusion dans l'épaisseur
+    const pc=document.createElement("canvas"); pc.width=100; pc.height=50;
+    S.cx=pc.getContext("2d"); S.im=S.cx.createImageData(100,50); S.tx=new THREE.CanvasTexture(pc);
+    const top=new THREE.Mesh(new THREE.PlaneGeometry(10,5),new THREE.MeshBasicMaterial({map:S.tx}));
+    top.rotation.x=-Math.PI/2; top.position.y=.255; g.add(top);
+
+    // Tranche thermique avant (diffusion sur les 5 mm d'épaisseur)
+    const scv=document.createElement("canvas"); scv.width=100; scv.height=8;
+    S.scx=scv.getContext("2d"); S.sim=S.scx.createImageData(100,8); S.stx=new THREE.CanvasTexture(scv);
+    const frontEdge=new THREE.Mesh(new THREE.PlaneGeometry(10,.5),new THREE.MeshBasicMaterial({map:S.stx}));
+    frontEdge.position.set(0,0,2.505); g.add(frontEdge);
+
+    // Cordon de soudure
+    const bg=new THREE.BoxGeometry(1,.09,.32); bg.translate(.5,0,0);
+    S.bead=new THREE.Mesh(bg,M(0x473f39,{metalness:.8,roughness:.3}));
+    S.bead.position.set(-5,.29,2.42); g.add(S.bead);
+
+    // Poste à souder MMA
+    bx(2.8,2.2,1.8,M(0xf0c419,{roughness:.45}),-4.2,.85,-4.2,g);
+    const kn=new THREE.Mesh(new THREE.CylinderGeometry(.22,.22,.2,16),M(0x1e242b));
+    kn.rotation.x=Math.PI/2; kn.position.set(-4.2,1,-3.25); g.add(kn);
+    bx(1.6,.18,.3,M(0x1e242b),-4.2,2.1,-4.2,g);
+
+    // Chaîne d'acquisition : Arduino Uno + 2 modules MAX6675
+    bx(2.1,.22,1.4,M(0x0f8a8a),3.4,-.14,-4.2,g); // Arduino Uno
+    [1.8,.75].forEach(x=>bx(.75,.14,.85,M(0x1f4fa8),x,-.18,-4.2,g)); // MAX6675 n°1 & n°2
+    S.led=new THREE.Mesh(new THREE.SphereGeometry(.13,12,12),new THREE.MeshBasicMaterial({color:0x2e9e5b}));
+    S.led.position.set(4.0,.08,-4.2); g.add(S.led);
+
+    // Thermocouples T1 (10 mm -> z=1.42) et T2 (25 mm -> z=-0.08)
+    [[.4,1.42,C1,1.8],[-.4,-0.08,C2,.75]].forEach(q=>{
+      const s=new THREE.Mesh(new THREE.SphereGeometry(.14,12,12),new THREE.MeshBasicMaterial({color:q[2]}));
+      s.position.set(q[0],.31,q[1]); g.add(s);
+      const cu=new THREE.CatmullRomCurve3([
+        new THREE.Vector3(q[0],.31,q[1]),
+        new THREE.Vector3(q[0],.45,q[1]-1),
+        new THREE.Vector3(q[0],.38,-2.9),
+        new THREE.Vector3(q[3],.08,-3.8)
+      ]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(cu,24,.038,6),new THREE.MeshBasicMaterial({color:q[2]})));
+    });
+
+    // Porte-électrode & arc électrique
+    S.to=new THREE.Group();
+    const rod=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,3,8),M(0xcbd5e1));
+    rod.position.y=1.5; S.to.add(rod);
+    bx(.45,1,.4,M(0x2a2a2a),0,3.4,0,S.to);
+    bx(.5,.4,.45,M(0xd63a2e),0,4.1,0,S.to);
+    S.to.rotation.z=.45;
+    S.ar=new THREE.Mesh(new THREE.SphereGeometry(.22,12,12),new THREE.MeshBasicMaterial({color:0xfff5cc}));
+    S.to.add(S.ar);
+    S.lt=new THREE.PointLight(0xffb060,1.5,10);
+    S.lt.position.set(0,.5,.4); S.to.add(S.lt);
+    g.add(S.to);
+
+    // Étincelles / projections
+    const sp=new Float32Array(36*3);
+    S.sg=new THREE.BufferGeometry();
+    S.sg.setAttribute("position",new THREE.BufferAttribute(sp,3));
+    S.sp=new THREE.Points(S.sg,new THREE.PointsMaterial({color:0xffaa33,size:.1}));
+    S.sp.frustumCulled=false; g.add(S.sp);
+
+    // Cotes géométriques
+    S.dims=buildDimensions(g);
+
+    // Étiquette flottante
+    S.lb=makeSprite(320,120,8.2,3.08);
+    S.lb.s.position.set(0,5.6,1); g.add(S.lb.s);
+
+    ST.push(S);
+  });
+
+  // État & contrôles UI
+  let sel=1, playing=true, spd=3, t=0, th=500, fr=0;
+  let cmpMode=false, showZat=true, showDim=true, realSensor=false, U_arc=24, v_weld=3.0;
+  const foc={x:0,y:0,z:0,r:36,th:0,ph:1.0}, V={x:0,y:0,z:0,r:36,th:0,ph:1.0};
+
+  const vw=$("views"), btns=[];
+  [["Ensemble",-1]].concat(ST.map((s,i)=>[`Poste ${s.id} · ${s.I} A`,i])).forEach(q=>{
+    const b=document.createElement("button");
+    b.innerHTML=(q[1]>=0?'<span class="dot"></span>':"")+q[0];
+    b.onclick=()=>pick(q[1]);
+    vw.appendChild(b); btns.push(b);
+  });
+
+  function aspR(r){const a=innerWidth/innerHeight;return r/Math.min(1,a*1.25)}
+  function pick(i){
+    if(i<0){Object.assign(foc,{x:0,y:0,z:0,r:aspR(35),th:0,ph:1.0});}
+    else{sel=i;Object.assign(foc,{x:ST[i].ox,y:0,z:0,r:aspR(17.5),th:0,ph:1.0});}
+    btns.forEach((b,k)=>b.classList.toggle("on",k===(i<0?0:i+1)));
+  }
+  pick(-1); btns[2].classList.add("on"); btns[0].classList.remove("on");
+
+  function size(){
+    R.setSize(innerWidth,innerHeight,false);
+    cam.aspect=innerWidth/innerHeight; cam.updateProjectionMatrix();
+  }
+  addEventListener("resize",size); size();
+
+  // Boutons d'action
+  $("pp").onclick=e=>{playing=!playing;e.target.textContent=playing?"⏸":"▶"};
+  $("rs").onclick=()=>{t=0;ST.forEach(s=>{s.mx=20;s.lastSampleT=-1});$("serial-log").innerHTML="<div>temps;T1;T2</div>"};
+  $("sp").onclick=e=>{spd=spd===1?3:spd===3?6:1;e.target.textContent="×"+spd};
+  $("th").oninput=e=>{th=+e.target.value;$("thv").textContent=th+" °C"};
+
+  $("btn-cmp").onclick=e=>{cmpMode=!cmpMode;e.target.classList.toggle("on",cmpMode)};
+  $("btn-zat").onclick=e=>{showZat=!showZat;e.target.classList.toggle("on",showZat)};
+  $("btn-dim").onclick=e=>{
+    showDim=!showDim; e.target.classList.toggle("on",showDim);
+    ST.forEach(s=>s.dims.visible=showDim);
+  };
+  $("btn-adv").onclick=e=>{$("adv").classList.toggle("open");e.target.classList.toggle("on")};
+  $("btn-buzz").onclick=e=>{
+    buzzOn=!buzzOn; e.target.classList.toggle("on",buzzOn);
+    e.target.textContent=buzzOn?"🔊 Buzzer":"🔇 Buzzer";
+  };
+  $("btn-ser").onclick=e=>{$("serial-box").classList.toggle("open");e.target.classList.toggle("on")};
+  $("chk-real").onchange=e=>{realSensor=e.target.checked; ST.forEach(s=>s.lastSampleT=-1)};
+  $("in-u").oninput=e=>{U_arc=+e.target.value;$("val-u").textContent=U_arc+" V"};
+  $("in-v").oninput=e=>{v_weld=+e.target.value;$("val-v").textContent=v_weld.toFixed(1)+" mm/s"};
+
+  // Export CSV compatible Excel (§6.3 / Annexe)
+  $("btn-csv").onclick=()=>{
+    const S=ST[sel];
+    let csv="Temps (s);T1_10mm (C);T2_25mm (C);Intensite (A);Energie_lineique (J/mm)\n";
+    const E=((U_arc*S.I*0.8)/v_weld).toFixed(1);
+    for(let s=0;s<=120;s+=0.5){
+      csv+=`${s.toFixed(1).replace('.',',')};${at(S.p1,s).toFixed(1).replace('.',',')};${at(S.p2,s).toFixed(1).replace('.',',')};${S.I};${E.replace('.',',')}\n`;
+    }
+    const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url; a.download=`donnees_soudage_Poste_${S.id}_${S.I}A.csv`;
+    a.click(); URL.revokeObjectURL(url);
+  };
+
+  // Contrôle caméra orbite
+  const P=new Map(); let pd=0;
+  cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);P.set(e.pointerId,e)});
+  cv.addEventListener("pointermove",e=>{
+    if(!P.has(e.pointerId))return;
+    const o=P.get(e.pointerId);
+    if(P.size===1){
+      foc.th-=(e.clientX-o.clientX)*.006;
+      foc.ph=Math.max(.18,Math.min(1.5,foc.ph-(e.clientY-o.clientY)*.006));
+    }
+    P.set(e.pointerId,e);
+    if(P.size===2){
+      const [a,b]=[...P.values()],d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
+      if(pd)foc.r=Math.max(6,Math.min(85,foc.r*pd/d));
+      pd=d;
+    }
+  });
+  const up=e=>{P.delete(e.pointerId);pd=0};
+  cv.addEventListener("pointerup",up); cv.addEventListener("pointercancel",up);
+  cv.addEventListener("wheel",e=>{e.preventDefault();foc.r=Math.max(6,Math.min(85,foc.r*(1+e.deltaY*.001)))},{passive:false});
+
+  // Scrubber interactif sur le graphique
+  const ch=$("ch"), cx=ch.getContext("2d");
+  let scrubbing=false;
+  function scrubAt(clientX){
+    const rect=ch.getBoundingClientRect();
+    const L=34, R_pad=8;
+    const ratio=Math.max(0,Math.min(1,(clientX-rect.left-L)/(rect.width-L-R_pad)));
+    t=ratio*120;
+    ST.forEach(s=>s.lastSampleT=-1);
+  }
+  ch.addEventListener("pointerdown",e=>{scrubbing=true;ch.setPointerCapture(e.pointerId);scrubAt(e.clientX)});
+  ch.addEventListener("pointermove",e=>{if(scrubbing)scrubAt(e.clientX)});
+  ch.addEventListener("pointerup",e=>{scrubbing=false;ch.releasePointerCapture(e.pointerId)});
+
+  // Calcul du champ thermique 3D (surface + épaisseur + isothermes ZF/ZAT)
+  function paint(S,tt){
+    const arc=tt<2*S.tp0, xt=100*tt/(2*S.tp0), d8=S.im.data, sd8=S.sim.data;
+    // Facteur d'échelle si U ou v ont été modifiés dans le labo
+    const scaleE=(U_arc/24)*(3.0/v_weld);
+
+    for(let i=0;i<100;i++){
+      const x=i/99*100, tx=tt-2*S.tp0*x/100+S.tp0;
+      const a=(at(S.p1,tx)-20)*scaleE, b=(at(S.p2,tx)-20)*scaleE;
+      const k=(b>.5&&a>b)?Math.log(a/b)/15:0.04;
+
+      for(let j=0;j<50;j++){
+        const d=(49-j)/49*50;
+        let T=20+a*Math.exp(-k*(d-10));
+        if(arc){
+          const dx=x-xt;
+          T=Math.max(T,20+1550*scaleE*Math.exp(-(dx*dx+d*d)/22));
+        }
+        let c=LUT[Math.max(0,Math.min(255,Math.round((T-20)/980*255)))];
+
+        // Tracé des isothermes métallurgiques (§2.3) : ZF (>1500°C) et ZAT (>720°C)
+        if(showZat){
+          if(Math.abs(T-1500)<55) c=[255,255,255]; // Frontière Zone Fondue
+          else if(Math.abs(T-720)<24) c=[255,220,90]; // Frontière ZAT (Ac1 acier doux)
+        }
+        const o=(j*100+i)*4;
+        d8[o]=c[0]; d8[o+1]=c[1]; d8[o+2]=c[2]; d8[o+3]=255;
+
+        // Tranche latérale (j=49 correspond au bord d=0 sous le cordon)
+        if(j===49){
+          for(let ez=0;ez<8;ez++){
+            const T_ep=20+(T-20)*Math.exp(-0.08*ez);
+            const ce=LUT[Math.max(0,Math.min(255,Math.round((T_ep-20)/980*255)))];
+            const eo=(ez*100+i)*4;
+            sd8[eo]=ce[0]; sd8[eo+1]=ce[1]; sd8[eo+2]=ce[2]; sd8[eo+3]=255;
+          }
+        }
+      }
+    }
+    S.cx.putImageData(S.im,0,0); S.tx.needsUpdate=true;
+    S.scx.putImageData(S.sim,0,0); S.stx.needsUpdate=true;
+  }
+
+  function lab(S){
+    const x=S.lb.x; x.clearRect(0,0,320,120);
+    x.fillStyle="rgba(10,18,26,.86)";
+    x.strokeStyle=S.al?"#ff6a5c":"#4cc0ea"; x.lineWidth=5;
+    x.beginPath(); x.roundRect?x.roundRect(4,4,312,112,16):x.rect(4,4,312,112); x.fill(); x.stroke();
+    x.fillStyle="#fff"; x.font="bold 32px system-ui";
+    x.fillText(`Poste ${S.id} · ${S.I} A`,16,42);
+    x.font="bold 28px system-ui";
+    x.fillStyle=C1; x.fillText(`T1 ${S.disp1.toFixed(realSensor?2:0)} °C`,16,88);
+    x.fillStyle=C2; x.fillText(`T2 ${S.disp2.toFixed(realSensor?2:0)} °C`,168,88);
+    S.lb.t.needsUpdate=true;
+  }
+
+  // Tracé du graphique 2D (Mode individuel ou Comparaison Fig. 8.1)
+  function chart(S,tt){
+    const dpr=Math.min(devicePixelRatio,2), w=ch.clientWidth, h=ch.clientHeight;
+    if(ch.width!==w*dpr){ch.width=w*dpr;ch.height=h*dpr}
+    cx.setTransform(dpr,0,0,dpr,0,0); cx.clearRect(0,0,w,h);
+    const st=getComputedStyle(document.body), fg=st.color;
+    const L=34, R_pad=8, B=16, T_pad=6;
+    const X=v=>L+v/120*(w-L-R_pad), Y=v=>h-B-v/860*(h-B-T_pad);
+    const scaleE=(U_arc/24)*(3.0/v_weld);
+
+    cx.font="10px system-ui"; cx.fillStyle=fg; cx.strokeStyle=fg;
+    cx.globalAlpha=.2; cx.lineWidth=1;
+    [0,300,500,750].forEach(v=>{cx.beginPath();cx.moveTo(L,Y(v));cx.lineTo(w-R_pad,Y(v));cx.stroke()});
+    cx.globalAlpha=.7;
+    [0,300,500,750].forEach(v=>cx.fillText(v+"°",2,Y(v)+3));
+    [0,20,40,60,80,100,120].forEach(v=>cx.fillText(v+"s",X(v)-8,h-3));
+    cx.globalAlpha=1;
+
+    if(cmpMode){
+      // Mode comparaison des 3 intensités sur T1 (Figure 8.1 du rapport)
+      const cols=[C1,C2,C3];
+      ST.forEach((stItem,idx)=>{
+        cx.strokeStyle=cols[idx]; cx.lineWidth=(idx===sel?2.6:1.5);
+        cx.beginPath();
+        for(let s=0;s<=120;s+=.5){
+          const val=20+(at(stItem.p1,s)-20)*scaleE;
+          const px=X(s), py=Y(val);
+          s?cx.lineTo(px,py):cx.moveTo(px,py);
+        }
+        cx.stroke();
+        const curY=20+(at(stItem.p1,tt)-20)*scaleE;
+        cx.fillStyle=cols[idx]; cx.beginPath(); cx.arc(X(tt),Y(curY),3.8,0,7); cx.fill();
+      });
+      // Légende compacte en haut à droite du graphe
+      cx.font="bold 10.5px system-ui";
+      [["T1 · 80A",C1,180],["T1 · 110A",C2,120],["T1 · 140A",C3,60]].forEach(lg=>{
+        cx.fillStyle=lg[1]; cx.fillText("● "+lg[0],w-lg[2],14);
+      });
+    } else {
+      // Mode Poste sélectionné : T1 (10 mm) et T2 (25 mm)
+      [[S.p1,C1,S.disp1],[S.p2,C2,S.disp2]].forEach(q=>{
+        cx.strokeStyle=q[1]; cx.lineWidth=2.2; cx.beginPath();
+        for(let s=0;s<=120;s+=.5){
+          const val=20+(at(q[0],s)-20)*scaleE;
+          const px=X(s), py=Y(val);
+          s?cx.lineTo(px,py):cx.moveTo(px,py);
+        }
+        cx.stroke();
+        cx.fillStyle=q[1]; cx.beginPath(); cx.arc(X(tt),Y(q[2]),4.2,0,7); cx.fill();
+      });
+      cx.font="bold 10.5px system-ui";
+      cx.fillStyle=C1; cx.fillText("● T1 (10 mm)",w-155,14);
+      cx.fillStyle=C2; cx.fillText("● T2 (25 mm)",w-78,14);
+    }
+
+    // Ligne de seuil d'alerte T1
+    cx.strokeStyle=st.getPropertyValue("--al");
+    cx.setLineDash([5,4]); cx.lineWidth=1.2;
+    cx.beginPath(); cx.moveTo(L,Y(th)); cx.lineTo(w-R_pad,Y(th)); cx.stroke();
+    cx.setLineDash([]);
+
+    // Curseur temporel vertical
+    cx.strokeStyle=fg; cx.globalAlpha=.65; cx.lineWidth=1.4;
+    cx.beginPath(); cx.moveTo(X(tt),T_pad); cx.lineTo(X(tt),h-B); cx.stroke();
+    cx.globalAlpha=1;
+  }
+
+  let last=performance.now();
+  function loop(now){
+    requestAnimationFrame(loop);
+    const dt=Math.min(.05,(now-last)/1000); last=now;
+    if(playing && !scrubbing){
+      t+=dt*spd;
+      if(t>124){t=0;ST.forEach(s=>{s.mx=20;s.lastSampleT=-1})}
+    }
+    const tt=Math.min(t,120); fr++;
+    const scaleE=(U_arc/24)*(3.0/v_weld);
+
+    ST.forEach((S,idx)=>{
+      const raw1=20+(at(S.p1,tt)-20)*scaleE;
+      const raw2=20+(at(S.p2,tt)-20)*scaleE;
+      S.m1=raw1; S.m2=raw2;
+      const arc=tt<2*S.tp0;
+
+      // Simulation capteur réel MAX6675 (2 Hz = 0.5 s, pas 0.25 °C, bruit électromagnétique arc)
+      if(realSensor){
+        const stepT=Math.floor(tt*2)/2;
+        if(stepT!==S.lastSampleT){
+          S.lastSampleT=stepT;
+          const noise1=arc?(Math.random()-.5)*14:(Math.random()-.5)*1.2;
+          const noise2=arc?(Math.random()-.5)*8:(Math.random()-.5)*0.8;
+          S.disp1=Math.round((raw1+noise1)*4)/4;
+          S.disp2=Math.round((raw2+noise2)*4)/4;
+
+          // Alimentation du Moniteur Série pour le poste actif
+          if(idx===sel && playing){
+            const log=$("serial-log");
+            const line=document.createElement("div");
+            line.textContent=`${stepT.toFixed(1)};${S.disp1.toFixed(2)};${S.disp2.toFixed(2)}`;
+            log.appendChild(line);
+            if(log.children.length>40) log.removeChild(log.firstChild);
+            log.scrollTop=log.scrollHeight;
+          }
+        }
+      } else {
+        S.disp1=raw1; S.disp2=raw2;
+        if(idx===sel && playing && fr%15===0){
+          const log=$("serial-log");
+          const line=document.createElement("div");
+          line.textContent=`${tt.toFixed(1)};${S.disp1.toFixed(2)};${S.disp2.toFixed(2)}`;
+          log.appendChild(line);
+          if(log.children.length>40) log.removeChild(log.firstChild);
+          log.scrollTop=log.scrollHeight;
+        }
+      }
+
+      S.mx=Math.max(S.mx||20,S.disp1);
+      S.al=S.disp1>th;
+      if(S.al && idx===sel && playing) triggerBuzzer();
+
+      const xt=100*Math.min(tt,2*S.tp0)/(2*S.tp0);
+      paint(S,tt);
+      S.to.visible=tt<2*S.tp0+2;
+      S.to.position.set((xt-50)/10,.3,2.42);
+      S.ar.visible=S.lt.visible=arc;
+      S.bead.scale.x=Math.max(.001,xt/10);
+
+      if(arc){
+        const p=S.sg.attributes.position.array;
+        for(let i=0;i<36;i++){
+          p[i*3]=(xt-50)/10+(Math.random()-.5)*1.5;
+          p[i*3+1]=.3+Math.random()*1.0;
+          p[i*3+2]=2.42+(Math.random()-.2)*1.3;
+        }
+        S.sg.attributes.position.needsUpdate=true;
+      }
+      S.sp.visible=arc;
+      S.led.material.color.set(S.al?0xff3b2e:0x2e9e5b);
+      if(fr%5===0) lab(S);
+    });
+
+    for(const k of ["x","y","z","r","th","ph"]) V[k]+=(foc[k]-V[k])*Math.min(1,dt*6);
+    cam.position.set(
+      V.x+V.r*Math.sin(V.ph)*Math.sin(V.th),
+      V.y+V.r*Math.cos(V.ph),
+      V.z+V.r*Math.sin(V.ph)*Math.cos(V.th)
+    );
+    cam.lookAt(V.x,V.y,V.z);
+    R.render(sc,cam);
+
+    if(fr%3===0){
+      const S=ST[sel];
+      chart(S,tt);
+      ST.forEach((s,i)=>btns[i+1].querySelector(".dot").style.background=s.al?"var(--al)":"var(--ok)");
+
+      // Mise à jour des cartes d'indicateurs métallurgiques (§7.4 & §2.2.1)
+      const E_lin=((U_arc*S.I*0.8)/v_weld).toFixed(0);
+      const dt1_txt=S.dt1!==null?`${S.dt1.toFixed(1)} s`:"Non atteint (<500°C)";
+      const dt2_txt=S.dt2!==null?`${S.dt2.toFixed(1)} s`:"Non atteint";
+      $("metrics").innerHTML=`
+        <div class="m-card">
+          <div class="m-lbl"><span>Poste ${S.id} (${S.I} A)</span><span>t = ${tt.toFixed(1)} s</span></div>
+          <div class="m-val">E = ${E_lin} J/mm · LED <b class="${S.al?'al':'ok'}">${S.al?'ALERTE':'OK'}</b></div>
+        </div>
+        <div class="m-card">
+          <div class="m-lbl"><span>T1 (10 mm · ZAT)</span><span>Pic: ${Math.round(S.pk1*scaleE)}°C à ${S.tp0}s</span></div>
+          <div class="m-val" style="color:${C1}">${S.disp1.toFixed(1)} °C <small style="font-weight:400;color:var(--mut)">(max ${Math.round(S.mx)}°)</small></div>
+        </div>
+        <div class="m-card">
+          <div class="m-lbl"><span>T2 (25 mm)</span><span>Pic: ${Math.round(S.pk2*scaleE)}°C à ${S.tp1}s</span></div>
+          <div class="m-val" style="color:${C2}">${S.disp2.toFixed(1)} °C</div>
+        </div>
+        <div class="m-card">
+          <div class="m-lbl"><span>Refroidissement Δt 500→300°C</span><span>§7.4</span></div>
+          <div class="m-val">T1: <b class="${S.dt1?'warn':''}">${dt1_txt}</b> · T2: <b>${dt2_txt}</b></div>
+        </div>
+      `;
+    }
+  }
+  requestAnimationFrame(loop);
+}
+</script></body></html>
